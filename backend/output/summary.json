@@ -1,0 +1,32 @@
+{
+  "dataset_summary": {
+    "municipality_records": 5083,
+    "municipalities": 566,
+    "years": [
+      2015,
+      2016,
+      2017,
+      2018,
+      2019,
+      2020,
+      2021,
+      2022,
+      2023
+    ],
+    "latest_snapshot_year": 2023,
+    "utility_geometries": 51,
+    "utility_labels": [
+      "ACE",
+      "Cooperative",
+      "JCP&L",
+      "Municipal",
+      "PSE&G",
+      "Rockland Electric"
+    ]
+  },
+  "limitations": [
+    "The provided municipal GeoJSON contains attributes only and no municipality boundary geometry.",
+    "Carbon intensity is available where 2020 community-scale GHG data overlaps the municipal electricity usage records.",
+    "Utility demand context comes from the provided PJM zone demand file and is mapped to ACE, JCP&L, PSE&G, and Rockland Electric."
+  ]
+}

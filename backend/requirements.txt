@@ -1,0 +1,10 @@
+fastapi
+geopandas
+numpy
+openpyxl
+pandas
+plotly
+pyogrio
+scikit-learn
+shapely
+uvicorn
