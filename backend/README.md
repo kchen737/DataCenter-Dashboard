@@ -35,6 +35,14 @@ Available endpoints:
 - `GET /api/utilities`
 - `GET /api/summary`
 
+
+# To view the dashboard
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
 ## Data Note
 
 The provided municipal GeoJSON file does not contain municipality boundary geometry, so municipality metrics are exported as JSON/CSV records. The utility territory GeoJSON is the map-ready polygon layer from the six provided files.
