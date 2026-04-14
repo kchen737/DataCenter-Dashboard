@@ -1,9 +1,10 @@
-import { GeoJSON, MapContainer, Pane, TileLayer } from "react-leaflet";
+import { CircleMarker, GeoJSON, MapContainer, Pane, TileLayer, Tooltip } from "react-leaflet";
 
 function getScoreColor(score) {
   if (score === null || score === undefined || Number.isNaN(Number(score))) return "#475569";
-  if (score >= 60) return "#14b8a6";
-  if (score >= 40) return "#f59e0b";
+  // Lower is better.
+  if (score <= 40) return "#14b8a6";
+  if (score <= 60) return "#f59e0b";
   return "#f97316";
 }
 
@@ -14,12 +15,12 @@ function styleFeature(feature, selectedUtility) {
   return {
     color: selected ? "#d9f99d" : "#334155",
     weight: selected ? 2.2 : 1,
-    fillColor: getScoreColor(feature.properties?.average_composite_electricity_score),
+    fillColor: getScoreColor(feature.properties?.average_sustainability_score),
     fillOpacity: selected ? 0.72 : 0.3,
   };
 }
 
-export function DashboardMap({ utilities, selectedUtility }) {
+export function DashboardMap({ utilities, selectedUtility, dataCenters }) {
   if (!utilities) {
     return <div className="map-fallback">Map data unavailable.</div>;
   }
@@ -28,6 +29,7 @@ export function DashboardMap({ utilities, selectedUtility }) {
     <MapContainer center={[40.15, -74.5]} zoom={8} scrollWheelZoom className="map-frame">
       <Pane name="base" style={{ zIndex: 200 }} />
       <Pane name="overlay" style={{ zIndex: 400 }} />
+      <Pane name="markers" style={{ zIndex: 650 }} />
       <TileLayer
         pane="base"
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
@@ -43,13 +45,32 @@ export function DashboardMap({ utilities, selectedUtility }) {
           layer.bindTooltip(`
             <div style="min-width: 180px">
               <strong>${properties.NAME || properties.LABEL || "Utility"}</strong><br/>
-              Score: ${properties.average_composite_electricity_score?.toFixed?.(1) ?? "N/A"}<br/>
+              Avg score: ${properties.average_sustainability_score?.toFixed?.(1) ?? "N/A"}<br/>
               Municipalities: ${properties.municipalities_served ?? "N/A"}<br/>
-              Carbon intensity: ${properties.carbon_intensity_mtco2e_per_mwh?.toFixed?.(3) ?? "N/A"}
+              Data centers: ${properties.data_center_count ?? "N/A"}
             </div>
           `);
         }}
       />
+
+      {(dataCenters || []).map((center) => (
+        <CircleMarker
+          key={`${center.name}-${center.latitude}-${center.longitude}`}
+          pane="markers"
+          center={[center.latitude, center.longitude]}
+          radius={5}
+          pathOptions={{
+            color: "#0ea5e9",
+            weight: 1,
+            fillColor: "#38bdf8",
+            fillOpacity: 0.9,
+          }}
+        >
+          <Tooltip direction="top" offset={[0, -6]} opacity={0.95}>
+            {center.name}
+          </Tooltip>
+        </CircleMarker>
+      ))}
     </MapContainer>
   );
 }

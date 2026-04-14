@@ -26,6 +26,7 @@ def ensure_outputs() -> None:
         OUTPUT_DIR / "municipality_metrics.json",
         OUTPUT_DIR / "municipality_latest.json",
         OUTPUT_DIR / "utility_territories.geojson",
+        OUTPUT_DIR / "data_centers.json",
         OUTPUT_DIR / "summary.json",
     ]
     if not all(path.exists() for path in required):
@@ -64,3 +65,9 @@ def utilities() -> FileResponse:
 def summary() -> JSONResponse:
     ensure_outputs()
     return read_json(OUTPUT_DIR / "summary.json")
+
+
+@app.get("/api/data-centers")
+def data_centers() -> JSONResponse:
+    ensure_outputs()
+    return read_json(OUTPUT_DIR / "data_centers.json")

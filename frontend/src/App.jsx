@@ -26,8 +26,9 @@ function scoreBand(score) {
   if (score === null || score === undefined || Number.isNaN(Number(score))) {
     return "No score";
   }
-  if (score >= 70) return "High";
-  if (score >= 45) return "Moderate";
+  // Lower is better.
+  if (score <= 30) return "High";
+  if (score <= 55) return "Moderate";
   return "Needs attention";
 }
 
@@ -43,6 +44,7 @@ export default function App() {
   const [municipalities, setMunicipalities] = useState([]);
   const [allYears, setAllYears] = useState([]);
   const [utilities, setUtilities] = useState(null);
+  const [dataCenters, setDataCenters] = useState([]);
   const [summary, setSummary] = useState(null);
   const [selectedYear, setSelectedYear] = useState("latest");
   const [selectedUtility, setSelectedUtility] = useState("All");
@@ -56,21 +58,29 @@ export default function App() {
     async function load() {
       try {
         setLoading(true);
-        const [municipalityRes, allYearsRes, utilityRes, summaryRes] = await Promise.all([
+        const [municipalityRes, allYearsRes, utilityRes, dataCenterRes, summaryRes] = await Promise.all([
           fetch(`${API_BASE}/api/municipalities`),
           fetch(`${API_BASE}/api/municipalities/all-years`),
           fetch(`${API_BASE}/api/utilities`),
+          fetch(`${API_BASE}/api/data-centers`),
           fetch(`${API_BASE}/api/summary`),
         ]);
 
-        if (!municipalityRes.ok || !allYearsRes.ok || !utilityRes.ok || !summaryRes.ok) {
+        if (
+          !municipalityRes.ok ||
+          !allYearsRes.ok ||
+          !utilityRes.ok ||
+          !dataCenterRes.ok ||
+          !summaryRes.ok
+        ) {
           throw new Error("Failed to load dashboard data.");
         }
 
-        const [municipalityJson, allYearsJson, utilityJson, summaryJson] = await Promise.all([
+        const [municipalityJson, allYearsJson, utilityJson, dataCentersJson, summaryJson] = await Promise.all([
           municipalityRes.json(),
           allYearsRes.json(),
           utilityRes.json(),
+          dataCenterRes.json(),
           summaryRes.json(),
         ]);
 
@@ -78,6 +88,7 @@ export default function App() {
         setMunicipalities(municipalityJson);
         setAllYears(allYearsJson);
         setUtilities(utilityJson);
+        setDataCenters(dataCentersJson);
         setSummary(summaryJson);
         setSelectedMunicipality(municipalityJson[0] ?? null);
       } catch (loadError) {
@@ -114,11 +125,11 @@ export default function App() {
         : allYears.filter((record) => record.Year === Number(selectedYear));
 
     return source
+      .filter((record) => Number(record.total_electricity_mwh || 0) > 0)
       .filter((record) => matchesUtility(record, selectedUtility))
       .sort(
         (left, right) =>
-          (right.composite_electricity_score ?? -Infinity) -
-          (left.composite_electricity_score ?? -Infinity),
+          (left.sustainability_score ?? Infinity) - (right.sustainability_score ?? Infinity),
       );
   }, [allYears, municipalities, selectedUtility, selectedYear]);
 
@@ -126,18 +137,28 @@ export default function App() {
     if (!selectedMunicipality) return [];
     return allYears
       .filter((record) => record.municipality_key === selectedMunicipality.municipality_key)
+      .filter((record) => record.Year >= 2021 && record.Year <= 2023)
       .sort((a, b) => a.Year - b.Year)
       .map((record) => ({
         year: record.Year,
-        score: Number(record.composite_electricity_score?.toFixed?.(2) ?? record.composite_electricity_score),
-        usage: Number(record.total_electricity_mwh?.toFixed?.(0) ?? record.total_electricity_mwh),
-        price: Number(record.weighted_price_cents_per_kwh?.toFixed?.(2) ?? record.weighted_price_cents_per_kwh),
+        demand:
+          record.total_electricity_mwh === null || record.total_electricity_mwh === undefined
+            ? null
+            : Number(record.total_electricity_mwh?.toFixed?.(0) ?? record.total_electricity_mwh),
+        price:
+          (record.weighted_price_cents_per_kwh ?? record.utility_price_cents_per_kwh) === null ||
+          (record.weighted_price_cents_per_kwh ?? record.utility_price_cents_per_kwh) === undefined
+            ? null
+            : Number(
+                (record.weighted_price_cents_per_kwh ?? record.utility_price_cents_per_kwh)?.toFixed?.(2) ??
+                  (record.weighted_price_cents_per_kwh ?? record.utility_price_cents_per_kwh),
+              ),
       }));
   }, [allYears, selectedMunicipality]);
 
   const summaryCards = useMemo(() => {
     const scores = filteredMunicipalities
-      .map((record) => record.composite_electricity_score)
+      .map((record) => record.sustainability_score)
       .filter((value) => value !== null && value !== undefined && !Number.isNaN(Number(value)));
 
     const avgScore = scores.length
@@ -164,7 +185,7 @@ export default function App() {
         note: selectedYear === "latest" ? "Latest snapshot" : `Year ${selectedYear}`,
       },
       {
-        label: "Average electricity score",
+        label: "Average sustainability score",
         value: formatNumber(avgScore, 1),
         note: scoreBand(avgScore),
       },
@@ -181,7 +202,7 @@ export default function App() {
     ];
   }, [filteredMunicipalities, selectedUtility, selectedYear]);
 
-  const topMunicipalities = filteredMunicipalities.slice(0, 12);
+  const visibleMunicipalities = filteredMunicipalities;
 
   if (loading) {
     return <div className="app-shell loading-state">Loading dashboard data...</div>;
@@ -245,9 +266,9 @@ export default function App() {
               <p className="eyebrow">Spatial view</p>
               <h2>Utility territory performance map</h2>
             </div>
-            <p className="section-note">Colored by average composite electricity score.</p>
+            <p className="section-note">Colored by average sustainability score, with data center locations overlaid.</p>
           </div>
-          <DashboardMap utilities={utilities} selectedUtility={selectedUtility} />
+          <DashboardMap utilities={utilities} selectedUtility={selectedUtility} dataCenters={dataCenters} />
         </section>
 
         <section className="panel detail-panel">
@@ -267,27 +288,39 @@ export default function App() {
             <>
               <div className="detail-metrics">
                 <div>
-                  <span>Composite score</span>
-                  <strong>{formatNumber(selectedMunicipality.composite_electricity_score, 1)}</strong>
+                  <span>Sustainability score</span>
+                  <strong>{formatNumber(selectedMunicipality.sustainability_score, 1)}</strong>
                 </div>
                 <div>
-                  <span>Electricity load</span>
-                  <strong>{formatNumber(selectedMunicipality.total_electricity_mwh, 0)} MWh</strong>
+                  <span>Demand growth (2021–2023)</span>
+                  <strong>
+                    {selectedMunicipality.demand_growth_rate_2021_2023 === null ||
+                    selectedMunicipality.demand_growth_rate_2021_2023 === undefined
+                      ? "N/A"
+                      : `${formatNumber(Number(selectedMunicipality.demand_growth_rate_2021_2023) * 100, 1)}%`}
+                  </strong>
                 </div>
                 <div>
-                  <span>Weighted price</span>
-                  <strong>{formatNumber(selectedMunicipality.weighted_price_cents_per_kwh, 2)} cents/kWh</strong>
+                  <span>Price growth (2021–2023)</span>
+                  <strong>
+                    {selectedMunicipality.price_growth_rate_2021_2023 === null ||
+                    selectedMunicipality.price_growth_rate_2021_2023 === undefined
+                      ? "N/A"
+                      : `${formatNumber(Number(selectedMunicipality.price_growth_rate_2021_2023) * 100, 1)}%`}
+                  </strong>
                 </div>
                 <div>
-                  <span>Carbon intensity</span>
-                  <strong>{formatNumber(selectedMunicipality.carbon_intensity_mtco2e_per_mwh, 3)}</strong>
+                  <span>Data center density</span>
+                  <strong>
+                    {formatNumber(selectedMunicipality.data_center_density_per_sq_mile, 2)} / sq mi
+                  </strong>
                 </div>
               </div>
 
               <div className="chart-card">
                 <div className="chart-header">
-                  <h3>Municipality trend</h3>
-                  <p>Score and price by year</p>
+                  <h3>Demand + price trend</h3>
+                  <p>Electricity demand (MWh) and price (cents/kWh), 2021–2023</p>
                 </div>
                 <ResponsiveContainer width="100%" height={280}>
                   <LineChart data={trendData}>
@@ -296,7 +329,7 @@ export default function App() {
                     <YAxis yAxisId="left" stroke="#b7c5d8" />
                     <YAxis yAxisId="right" orientation="right" stroke="#f3c677" />
                     <Tooltip />
-                    <Line yAxisId="left" type="monotone" dataKey="score" stroke="#5eead4" strokeWidth={3} dot={false} />
+                    <Line yAxisId="left" type="monotone" dataKey="demand" stroke="#5eead4" strokeWidth={3} dot={false} />
                     <Line yAxisId="right" type="monotone" dataKey="price" stroke="#f59e0b" strokeWidth={2} dot={false} />
                   </LineChart>
                 </ResponsiveContainer>
@@ -327,7 +360,7 @@ export default function App() {
                 </tr>
               </thead>
               <tbody>
-                {topMunicipalities.map((record) => (
+                {visibleMunicipalities.map((record) => (
                   <tr
                     key={record.record_id}
                     className={selectedMunicipality?.record_id === record.record_id ? "selected-row" : ""}
@@ -336,9 +369,14 @@ export default function App() {
                     <td>{record.Municipality}</td>
                     <td>{record.County}</td>
                     <td>{record.primary_electric_utility || "N/A"}</td>
-                    <td>{formatNumber(record.composite_electricity_score, 1)}</td>
+                    <td>{formatNumber(record.sustainability_score, 1)}</td>
                     <td>{formatNumber(record.total_electricity_mwh, 0)}</td>
-                    <td>{formatNumber(record.weighted_price_cents_per_kwh, 2)}</td>
+                    <td>
+                      {formatNumber(
+                        record.weighted_price_cents_per_kwh ?? record.utility_price_cents_per_kwh,
+                        2,
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
